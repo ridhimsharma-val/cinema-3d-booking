@@ -43,11 +43,8 @@ function formatBlockLabel(seatIds: string[]): string {
 }
 
 export function SeatMap2D() {
-  const ticketCount = useBookingStore((s) => s.ticketCount);
   const selectedSeats = useBookingStore((s) => s.selectedSeats);
   const takenSeats = useBookingStore((s) => s.takenSeats);
-  const hoveredSeatId = useBookingStore((s) => s.hoveredSeatId);
-  const viewMode = useBookingStore((s) => s.viewMode);
 
   const selectSeatBlock = useBookingStore((s) => s.selectSeatBlock);
   const setSelectedSeats = useBookingStore((s) => s.setSelectedSeats);
@@ -83,7 +80,7 @@ export function SeatMap2D() {
     [],
   );
 
-  // Synchronize floating white pill coordinates directly with DOM seat elements while dragging
+  // Position floating white pill directly above the dragged blue seat block
   useLayoutEffect(() => {
     const pill = pillRef.current;
     const container = gridWrapperRef.current;
@@ -227,167 +224,160 @@ export function SeatMap2D() {
   };
 
   return (
-    <motion.div
-      key="seat-map-2d"
-      initial={{ opacity: 0, scale: 0.95, y: 16 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{
-        opacity: 0,
-        scale: 1.12,
-        y: 28,
-        filter: 'blur(6px)',
-      }}
-      transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
-      className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center px-3 pt-20 pb-24 sm:px-6"
+    <section
+      className={`flex w-full flex-col items-center ${
+        isDraggingCluster ? 'cursor-grabbing select-none' : ''
+      }`}
     >
-      <div
-        className={`hud-glass relative flex w-full max-w-3xl flex-col items-center rounded-3xl border border-white/10 px-4 py-5 sm:px-8 sm:py-6 ${
-          viewMode === '2d' ? 'pointer-events-auto' : 'pointer-events-none'
-        } ${isDraggingCluster ? 'cursor-grabbing select-none' : ''}`}
-      >
-        {/* Subtle Curved SCREEN Arc */}
-        <div className="mb-5 flex w-full max-w-md flex-col items-center">
-          <svg
-            viewBox="0 0 420 30"
-            className="w-full overflow-visible drop-shadow-[0_6px_18px_rgba(255,255,255,0.22)]"
-            aria-hidden="true"
-          >
-            <defs>
-              <linearGradient id="screenCurveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#71717a" stopOpacity="0.15" />
-                <stop offset="25%" stopColor="#e4e4e7" stopOpacity="0.85" />
-                <stop offset="50%" stopColor="#ffffff" stopOpacity="1" />
-                <stop offset="75%" stopColor="#e4e4e7" stopOpacity="0.85" />
-                <stop offset="100%" stopColor="#71717a" stopOpacity="0.15" />
-              </linearGradient>
-            </defs>
-            <path
-              d="M 18 24 Q 210 2 402 24"
-              fill="none"
-              stroke="url(#screenCurveGrad)"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-            />
-          </svg>
-          <span className="-mt-1 text-[10px] font-semibold uppercase tracking-[0.38em] text-zinc-400">
-            SCREEN
-          </span>
-        </div>
-
-        {/* Centered Interactive 2D Seat Grid */}
-        <div
-          ref={gridWrapperRef}
-          className="no-scrollbar relative w-full overflow-x-auto touch-none py-1"
-          onPointerLeave={() => {
-            if (!dragRef.current.active) {
-              setHoveredSeat(null);
-            }
-          }}
+      {/* Subtle Thin Curved SCREEN Arc */}
+      <div className="mb-6 flex w-full max-w-[360px] flex-col items-center">
+        <svg
+          viewBox="0 0 380 26"
+          className="w-full overflow-visible"
+          aria-hidden="true"
         >
-          {/* Floating White Pill Tooltip Above Selected Block While Dragging */}
-          <AnimatePresence>
-            {isDraggingCluster && blockLabel && (
-              <motion.div
-                ref={pillRef}
-                initial={{ opacity: 0, y: 4, scale: 0.94 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 2, scale: 0.94 }}
-                transition={{ duration: 0.12 }}
-                className="pointer-events-none absolute z-40 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-full bg-white px-3 py-1 text-xs font-semibold text-zinc-950 shadow-[0_8px_24px_rgba(0,0,0,0.45)] tabular-nums"
-              >
-                {blockLabel}
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <defs>
+            <linearGradient id="screenLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#71717a" stopOpacity="0.1" />
+              <stop offset="25%" stopColor="#d4d4d8" stopOpacity="0.65" />
+              <stop offset="50%" stopColor="#ffffff" stopOpacity="0.95" />
+              <stop offset="75%" stopColor="#d4d4d8" stopOpacity="0.65" />
+              <stop offset="100%" stopColor="#71717a" stopOpacity="0.1" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M 16 20 Q 190 2 364 20"
+            fill="none"
+            stroke="url(#screenLineGrad)"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+        </svg>
+        <span className="-mt-1 text-[10px] font-medium uppercase tracking-[0.42em] text-zinc-500">
+          SCREEN
+        </span>
+      </div>
 
-          <div className="mx-auto flex w-full max-w-[560px] flex-col gap-1.5 sm:gap-2">
-            {ROWS.map((rowLabel) => {
-              const rowSeats = SEATS_BY_ROW[rowLabel];
+      {/* Minimalist 2D Seat Matrix (8 rows A–H × 12 seats split by center aisle) */}
+      <div
+        ref={gridWrapperRef}
+        className="relative w-full touch-none py-1"
+        onPointerLeave={() => {
+          if (!dragRef.current.active) {
+            setHoveredSeat(null);
+          }
+        }}
+      >
+        {/* Floating White Pill Tooltip Directly Above Selected Block While Dragging */}
+        <AnimatePresence>
+          {isDraggingCluster && blockLabel && (
+            <motion.div
+              ref={pillRef}
+              initial={{ opacity: 0, y: 4, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 2, scale: 0.94 }}
+              transition={{ duration: 0.12 }}
+              className="pointer-events-none absolute z-40 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-full bg-white px-3 py-1 text-xs font-semibold text-zinc-950 shadow-[0_8px_24px_rgba(0,0,0,0.5)] tabular-nums"
+            >
+              {blockLabel}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-              return (
-                <div key={rowLabel} className="flex items-center justify-center gap-1.5 sm:gap-3">
-                  <span className="w-3.5 text-center text-[10px] font-medium text-zinc-500 sm:w-4 sm:text-xs">
-                    {rowLabel}
-                  </span>
+        <div className="flex w-full flex-col gap-2">
+          {ROWS.map((rowLabel) => {
+            const rowSeats = SEATS_BY_ROW[rowLabel];
 
-                  <div className="flex items-center gap-1 sm:gap-2">
-                    {rowSeats.map((seat) => {
-                      const isTaken = takenSet.has(seat.id);
-                      const isSelected = selectedSet.has(seat.id);
-                      const isHovered = hoveredSeatId === seat.id;
-                      const isCenterAisleAfter = seat.col === LEFT_BLOCK_END;
+            return (
+              <div key={rowLabel} className="flex items-center justify-between gap-1.5 sm:gap-2.5">
+                {/* Left Row Letter */}
+                <span className="w-3.5 text-left text-[11px] font-medium text-zinc-600">
+                  {rowLabel}
+                </span>
 
-                      let seatStyle =
-                        'border border-zinc-700/85 bg-zinc-950/60 text-zinc-400 hover:border-zinc-400 hover:text-zinc-200 active:scale-95 cursor-pointer';
+                {/* 12 Top-Down Cinema Chair Icons Split at Center Aisle */}
+                <div className="flex items-center gap-1 sm:gap-1.5">
+                  {rowSeats.map((seat) => {
+                    const isTaken = takenSet.has(seat.id);
+                    const isSelected = selectedSet.has(seat.id);
+                    const isCenterAisleAfter = seat.col === LEFT_BLOCK_END;
 
-                      if (isTaken) {
-                        seatStyle =
-                          'border border-transparent bg-zinc-800/80 text-zinc-600 cursor-not-allowed';
-                      } else if (isSelected) {
-                        seatStyle =
-                          'border border-blue-400/80 bg-[#2563eb] text-white font-semibold shadow-[0_0_18px_rgba(37,99,235,0.6)] scale-[1.06] cursor-grab active:cursor-grabbing';
-                      } else if (isHovered) {
-                        seatStyle =
-                          'border border-zinc-400 bg-zinc-900/90 text-white scale-[1.05] active:scale-95 cursor-pointer';
-                      }
+                    const cushionClass = isSelected
+                      ? 'bg-blue-600 text-white font-semibold text-xs shadow-[0_0_14px_rgba(37,99,235,0.65)] scale-[1.05]'
+                      : isTaken
+                        ? 'bg-zinc-800/70'
+                        : 'border border-zinc-700/80 bg-zinc-950/40 group-hover:border-zinc-400';
 
-                      return (
-                        <div key={seat.id} className="flex items-center">
-                          <button
-                            ref={registerSeatRef(seat.id)}
-                            type="button"
-                            data-seat-id={seat.id}
-                            aria-label={`Seat ${seat.id}${isTaken ? ', Taken' : isSelected ? ', Yours' : ', Free'}`}
-                            onPointerDown={(e) => handleSeatPointerDown(e, seat)}
-                            onPointerEnter={() => {
-                              if (!dragRef.current.active) {
-                                setHoveredSeat(seat.id);
-                              }
-                            }}
-                            className={`flex h-6 w-[21px] items-center justify-center rounded-md text-[9px] transition-all duration-150 tabular-nums sm:h-8 sm:w-8 sm:rounded-lg sm:text-[11px] ${seatStyle}`}
+                    const backrestBarClass = isSelected
+                      ? 'bg-blue-500'
+                      : isTaken
+                        ? 'bg-zinc-800/50'
+                        : 'bg-zinc-700/70 group-hover:bg-zinc-400';
+
+                    return (
+                      <div key={seat.id} className="flex items-center">
+                        <button
+                          ref={registerSeatRef(seat.id)}
+                          type="button"
+                          data-seat-id={seat.id}
+                          aria-label={`Seat ${seat.id}${isTaken ? ', Taken' : isSelected ? ', Yours' : ', Free'}`}
+                          onPointerDown={(e) => handleSeatPointerDown(e, seat)}
+                          onPointerEnter={() => {
+                            if (!dragRef.current.active) {
+                              setHoveredSeat(seat.id);
+                            }
+                          }}
+                          className={`group flex flex-col items-center transition-transform duration-150 ${
+                            isTaken
+                              ? 'cursor-not-allowed'
+                              : isSelected
+                                ? 'cursor-grab active:cursor-grabbing'
+                                : 'cursor-pointer active:scale-95'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-[21px] w-[21px] items-center justify-center rounded-[6px] transition-all duration-150 tabular-nums sm:h-7 sm:w-7 sm:rounded-[7px] ${cushionClass}`}
                           >
-                            {seat.col}
-                          </button>
+                            {isSelected ? seat.col : ''}
+                          </span>
+                          <span
+                            className={`mt-[2px] h-[2px] w-3 rounded-full transition-colors duration-150 sm:w-4 ${backrestBarClass}`}
+                          />
+                        </button>
 
-                          {isCenterAisleAfter && (
-                            <div className="w-2.5 sm:w-8" aria-hidden="true" />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <span className="w-3.5 text-center text-[10px] font-medium text-zinc-500 sm:w-4 sm:text-xs">
-                    {rowLabel}
-                  </span>
+                        {isCenterAisleAfter && (
+                          <div className="w-3 sm:w-5" aria-hidden="true" />
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
-        </div>
 
-        {/* Minimal Legend Below the Grid: Free, Taken, Yours */}
-        <div className="mt-5 flex w-full flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-4 text-xs text-zinc-400">
-          <div className="flex items-center gap-5">
-            <span className="inline-flex items-center gap-2">
-              <span className="h-3.5 w-3.5 rounded-[5px] border border-zinc-600 bg-zinc-950/70" />
-              <span>Free</span>
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="h-3.5 w-3.5 rounded-[5px] bg-zinc-800" />
-              <span>Taken</span>
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="h-3.5 w-3.5 rounded-[5px] bg-[#2563eb] shadow-[0_0_10px_rgba(37,99,235,0.65)]" />
-              <span className="font-medium text-zinc-200">Yours</span>
-            </span>
-          </div>
-
-          <span className="text-[11px] text-zinc-500">
-            Click a seat or drag your {ticketCount}-seat block
-          </span>
+                {/* Right Row Letter */}
+                <span className="w-3.5 text-right text-[11px] font-medium text-zinc-600">
+                  {rowLabel}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </div>
-    </motion.div>
+
+      {/* Clean Centered Legend Directly Below Row H */}
+      <div className="mt-6 flex items-center justify-center gap-6 text-xs text-zinc-400">
+        <span className="inline-flex items-center gap-2">
+          <span className="h-3 w-3 rounded-[4px] border border-zinc-700/80 bg-zinc-950/40" />
+          <span>Free</span>
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span className="h-3 w-3 rounded-[4px] bg-zinc-800/70" />
+          <span>Taken</span>
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span className="h-3 w-3 rounded-[4px] bg-blue-600 shadow-[0_0_8px_rgba(37,99,235,0.65)]" />
+          <span className="text-zinc-200 font-medium">Yours</span>
+        </span>
+      </div>
+    </section>
   );
 }

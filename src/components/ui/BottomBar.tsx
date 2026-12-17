@@ -1,82 +1,96 @@
-import { Eye, LayoutGrid, RotateCcw } from 'lucide-react';
+import { Box, LayoutGrid } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useMemo } from 'react';
 import { MOVIE_METADATA, SEAT_BY_ID, type SeatDefinition } from '../../data/theaterLayout';
 import { useBookingStore } from '../../store/useBookingStore';
 
-function formatSelectedSummary(seatIds: string[]): string {
-  const seats = seatIds
-    .map((id) => SEAT_BY_ID[id])
-    .filter((s): s is SeatDefinition => Boolean(s));
+function useSelectedSeatParts(seatIds: string[]) {
+  return useMemo(() => {
+    const seats = seatIds
+      .map((id) => SEAT_BY_ID[id])
+      .filter((s): s is SeatDefinition => Boolean(s));
 
-  if (seats.length === 0) return 'No seats selected';
-  const row = seats[0].row;
-  if (seats.length === 1) return `Row ${row} · Seat ${seats[0].col}`;
-  return `Row ${row} · Seats ${seats[0].col}–${seats[seats.length - 1].col}`;
+    if (seats.length === 0) {
+      return { rowText: 'No seats', rangeText: '' };
+    }
+
+    const row = seats[0].row;
+    const range =
+      seats.length === 1
+        ? `Seat ${seats[0].col}`
+        : `Seats ${seats[0].col}–${seats[seats.length - 1].col}`;
+
+    return {
+      rowText: `Row ${row}`,
+      rangeText: range,
+    };
+  }, [seatIds]);
 }
 
 export function BottomBar() {
   const selectedSeats = useBookingStore((s) => s.selectedSeats);
   const viewMode = useBookingStore((s) => s.viewMode);
+  const viewPhase = useBookingStore((s) => s.viewPhase);
   const toggleViewMode = useBookingStore((s) => s.toggleViewMode);
-  const triggerLookReset = useBookingStore((s) => s.triggerLookReset);
   const openBookingModal = useBookingStore((s) => s.openBookingModal);
 
-  const seatRangeLabel = useMemo(
-    () => formatSelectedSummary(selectedSeats),
-    [selectedSeats],
-  );
-
+  const { rowText, rangeText } = useSelectedSeatParts(selectedSeats);
   const count = selectedSeats.length;
   const total = count * MOVIE_METADATA.ticketPrice;
+  const is2D = viewMode === '2d';
+  const isTransitioning = viewPhase !== '2d' && viewPhase !== '3d';
 
   return (
     <motion.footer
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={false}
+      animate={{
+        paddingBottom: is2D ? 'max(16px, calc(50vh - 285px))' : '20px',
+      }}
       transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-      className="pointer-events-none fixed bottom-0 inset-x-0 z-30 flex justify-center px-4 pb-4 sm:px-6 sm:pb-5"
+      className={`pointer-events-none fixed bottom-0 inset-x-0 z-30 px-4 pt-10 transition-colors duration-400 sm:px-8 ${
+        is2D
+          ? 'bg-transparent'
+          : 'bg-gradient-to-t from-black/70 via-black/25 to-transparent'
+      }`}
     >
-      <div className="pointer-events-auto hud-glass flex w-full max-w-4xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 px-4 py-3 sm:px-6">
-        {/* Left: Selected Row/Seat Range & Price Breakdown */}
-        <div className="min-w-0">
-          <div className="text-sm font-semibold text-white tabular-nums sm:text-base">
-            {seatRangeLabel}
+      <motion.div
+        initial={false}
+        animate={{ maxWidth: is2D ? 488 : 896 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+        className={`mx-auto flex w-full flex-col gap-3.5 transition-all duration-400 ${
+          isTransitioning ? 'pointer-events-none' : 'pointer-events-auto'
+        } ${
+          is2D ? 'border-t border-white/10 pt-5' : 'border-t border-transparent pt-0'
+        }`}
+      >
+        {/* Top Row: Row/Seats on Left, Price Breakdown on Right */}
+        <div className="flex items-baseline justify-between gap-4">
+          <div className="text-sm tabular-nums sm:text-base">
+            <span className="font-medium text-white">{rowText}</span>
+            {rangeText && <span className="text-zinc-400"> · {rangeText}</span>}
           </div>
-          <div className="text-xs text-zinc-400 tabular-nums">
+          <span className="text-xs text-zinc-400 tabular-nums sm:text-sm">
             {count} × {MOVIE_METADATA.currencySymbol}
             {MOVIE_METADATA.ticketPrice.toFixed(2)}
-          </div>
+          </span>
         </div>
 
-        {/* Right: Dark Preview/Seats Toggle + Solid White Book CTA */}
-        <div className="flex items-center gap-2.5 ml-auto">
-          {viewMode === '3d' && (
-            <button
-              type="button"
-              onClick={triggerLookReset}
-              title="Recenter 3D view toward screen"
-              className="flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900/90 px-3 text-xs font-medium text-zinc-300 transition hover:scale-[1.02] hover:bg-zinc-800 hover:text-white active:scale-[0.96] cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Center</span>
-            </button>
-          )}
-
+        {/* Bottom Row: 36% Preview/Seats Pill + Flex-1 Solid White Book CTA */}
+        <div className="flex w-full items-center gap-3">
           <button
             type="button"
             onClick={toggleViewMode}
-            disabled={count === 0}
-            className="flex h-10 items-center gap-2 rounded-xl border border-white/12 bg-zinc-900/95 px-4 text-xs font-medium text-zinc-100 transition hover:scale-[1.02] hover:bg-zinc-800 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 cursor-pointer sm:text-sm"
+            disabled={count === 0 || isTransitioning}
+            className="flex h-12 w-[36%] items-center justify-center gap-2 rounded-full border border-white/15 bg-zinc-900/90 px-4 text-sm font-medium text-white backdrop-blur-md transition hover:scale-[1.01] hover:bg-zinc-800/95 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100 cursor-pointer"
           >
-            {viewMode === '2d' ? (
+            {is2D ? (
               <>
-                <Eye className="h-4 w-4 text-zinc-300" />
+                <Box className="h-4 w-4 text-zinc-200" />
                 <span>Preview</span>
               </>
             ) : (
               <>
-                <LayoutGrid className="h-4 w-4 text-zinc-300" />
+                <LayoutGrid className="h-4 w-4 text-zinc-200" />
                 <span>Seats</span>
               </>
             )}
@@ -85,14 +99,14 @@ export function BottomBar() {
           <button
             type="button"
             onClick={openBookingModal}
-            disabled={count === 0}
-            className="flex h-10 items-center justify-center rounded-xl bg-white px-4 text-xs font-semibold text-zinc-950 shadow-lg transition hover:scale-[1.02] hover:bg-zinc-200 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 cursor-pointer tabular-nums sm:px-5 sm:text-sm"
+            disabled={count === 0 || isTransitioning}
+            className="flex h-12 flex-1 items-center justify-center rounded-full bg-white px-5 text-sm font-semibold text-black shadow-[0_8px_24px_rgba(255,255,255,0.14)] transition hover:scale-[1.01] hover:bg-zinc-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 cursor-pointer tabular-nums"
           >
-            Book seats {MOVIE_METADATA.currencySymbol}
+            Book seats · {MOVIE_METADATA.currencySymbol}
             {total.toFixed(2)}
           </button>
         </div>
-      </div>
+      </motion.div>
     </motion.footer>
   );
 }

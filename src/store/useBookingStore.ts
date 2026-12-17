@@ -9,6 +9,14 @@ import {
 } from '../data/theaterLayout';
 
 export type ViewMode = '2d' | '3d';
+export type ViewPhase =
+  | '2d'
+  | 'fading-to-3d'
+  | 'diving-to-pov'
+  | '3d'
+  | 'rising-to-top'
+  | 'fading-to-2d';
+export type CameraTargetMode = 'overhead' | 'pov';
 
 export interface BookingReceipt {
   reference: string;
@@ -21,7 +29,9 @@ interface BookingState {
   ticketCount: number;
   selectedSeats: string[];
   takenSeats: string[];
+  viewPhase: ViewPhase;
   viewMode: ViewMode;
+  cameraTargetMode: CameraTargetMode;
 
   // Additional UI/3D sync fields
   hoveredSeatId: string | null;
@@ -30,10 +40,12 @@ interface BookingState {
   lastBooking: BookingReceipt | null;
   lookResetToken: number;
 
-  // Core Phase 1 actions
+  // Core actions
   setTicketCount: (count: number) => void;
   selectSeatBlock: (row: string, startCol: number) => void;
   toggleViewMode: () => void;
+  setViewPhase: (phase: ViewPhase) => void;
+  completeRiseToTop: () => void;
 
   // Supporting UI/3D actions
   setSelectedSeats: (seatIds: string[]) => void;
@@ -51,7 +63,9 @@ export const useBookingStore = create<BookingState>((set, get) => ({
   ticketCount: 2,
   selectedSeats: ['G9', 'G10'],
   takenSeats: [...INITIAL_TAKEN_SEATS],
+  viewPhase: '2d',
   viewMode: '2d',
+  cameraTargetMode: 'overhead',
 
   hoveredSeatId: null,
   activePreviewSeatId: null,
@@ -68,7 +82,6 @@ export const useBookingStore = create<BookingState>((set, get) => ({
     const row = anchorSeat.row;
     const currentStartCol = anchorSeat.col;
 
-    // Try expanding/shrinking in the current row first, shifting inward if near block boundary
     const sameRowMatch = findContiguousBlockInRow(row, currentStartCol, clamped, takenSet);
     const nextSelected =
       sameRowMatch ?? findNearestAvailableBlock(clamped, takenSet, row, currentStartCol);
@@ -93,8 +106,42 @@ export const useBookingStore = create<BookingState>((set, get) => ({
   },
 
   toggleViewMode: () => {
-    const next: ViewMode = get().viewMode === '2d' ? '3d' : '2d';
-    set({ viewMode: next, hoveredSeatId: null });
+    const { viewPhase, selectedSeats } = get();
+    // Lock button spam while any transition is in progress
+    if (viewPhase !== '2d' && viewPhase !== '3d') return;
+    if (viewPhase === '2d' && selectedSeats.length === 0) return;
+
+    if (viewPhase === '2d') {
+      // Step 1 forward: fade out 2D UI & swap to 3D HUD while camera waits overhead
+      set({
+        viewPhase: 'fading-to-3d',
+        viewMode: '3d',
+        cameraTargetMode: 'pov',
+        hoveredSeatId: null,
+      });
+    } else {
+      // Step 1 reverse: fade out MiniMapHUD, lock drag, fly camera back up to top-down
+      set({
+        viewPhase: 'rising-to-top',
+        cameraTargetMode: 'overhead',
+        hoveredSeatId: null,
+      });
+    }
+  },
+
+  setViewPhase: (phase) => {
+    set({
+      viewPhase: phase,
+      viewMode: phase === '2d' || phase === 'fading-to-2d' ? '2d' : '3d',
+    });
+  },
+
+  completeRiseToTop: () => {
+    set({
+      viewPhase: 'fading-to-2d',
+      viewMode: '2d',
+      hoveredSeatId: null,
+    });
   },
 
   setSelectedSeats: (seatIds) => {
@@ -110,7 +157,13 @@ export const useBookingStore = create<BookingState>((set, get) => ({
   },
 
   setViewMode: (mode) => {
-    set({ viewMode: mode, hoveredSeatId: null });
+    const { viewPhase } = get();
+    if (viewPhase !== '2d' && viewPhase !== '3d') return;
+    if (mode === '3d' && viewPhase === '2d') {
+      get().toggleViewMode();
+    } else if (mode === '2d' && viewPhase === '3d') {
+      get().toggleViewMode();
+    }
   },
 
   setActivePreviewSeatId: (seatId) => {
@@ -125,7 +178,7 @@ export const useBookingStore = create<BookingState>((set, get) => ({
   closeBookingModal: () => set({ isBookingModalOpen: false, lastBooking: null }),
 
   confirmBooking: () => {
-    const { selectedSeats, takenSeats, ticketCount } = get();
+    const { selectedSeats, takenSeats, ticketCount, viewPhase } = get();
     if (selectedSeats.length === 0) return;
 
     const total = selectedSeats.length * MOVIE_METADATA.ticketPrice;
@@ -142,12 +195,16 @@ export const useBookingStore = create<BookingState>((set, get) => ({
       anchor?.col ?? 9,
     );
 
+    const wasIn3d = viewPhase !== '2d';
+
     set({
       takenSeats: updatedTaken,
       selectedSeats: nextAvailable,
       isBookingModalOpen: false,
-      viewMode: '2d',
       activePreviewSeatId: null,
+      viewPhase: wasIn3d ? 'rising-to-top' : '2d',
+      viewMode: wasIn3d ? '3d' : '2d',
+      cameraTargetMode: 'overhead',
       lastBooking: {
         reference,
         seats: [...selectedSeats],

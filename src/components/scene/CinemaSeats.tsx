@@ -1,88 +1,21 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { SEATS, SEAT_BY_ID } from '../../data/theaterLayout';
 import { useBookingStore } from '../../store/useBookingStore';
 
 const SEAT_COUNT = SEATS.length;
 
-// Phase 3 palette:
-// - free seats: dark charcoal velvet
-// - takenSeats: muted dark gray
-// - selectedSeats: rich glowing blue (#2563eb)
-const COLOR_FREE_CHARCOAL = new THREE.Color('#1d1f27');
-const COLOR_TAKEN_GRAY = new THREE.Color('#34363f');
-const COLOR_SELECTED_BLUE = new THREE.Color('#2563eb');
+// Free: rich dark charcoal matte velvet (#26262b)
+// Taken: muted dark gray (#353740)
+// Hovered: cobalt blue (#3b82f6)
+const COLOR_FREE_CHARCOAL = new THREE.Color('#26262b');
+const COLOR_TAKEN_GRAY = new THREE.Color('#353740');
 const COLOR_HOVERED_BLUE = new THREE.Color('#3b82f6');
 
-const LED_OFF = new THREE.Color('#111218');
-const LED_SELECTED = new THREE.Color('#3b82f6');
-const LED_HOVERED = new THREE.Color('#93c5fd');
-
 const TEMP_COLOR = new THREE.Color();
-const TEMP_LED_COLOR = new THREE.Color();
 const TEMP_OBJ = new THREE.Object3D();
-
-/**
- * Plush beveled cushion geometry with rounded corners.
- */
-function createPlushCushionGeometry(): THREE.BufferGeometry {
-  const w = 0.31;
-  const d = 0.26;
-  const r = 0.055;
-  const shape = new THREE.Shape();
-
-  shape.moveTo(-w + r, -d);
-  shape.lineTo(w - r, -d);
-  shape.quadraticCurveTo(w, -d, w, -d + r);
-  shape.lineTo(w, d - r);
-  shape.quadraticCurveTo(w, d, w - r, d);
-  shape.lineTo(-w + r, d);
-  shape.quadraticCurveTo(-w, d, -w, d - r);
-  shape.lineTo(-w, -d + r);
-  shape.quadraticCurveTo(-w, -d, -w + r, -d);
-
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.11,
-    bevelEnabled: true,
-    bevelThickness: 0.025,
-    bevelSize: 0.022,
-    bevelSegments: 2,
-    curveSegments: 8,
-  });
-  geo.rotateX(-Math.PI / 2);
-  geo.center();
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Ergonomic curved backrest cradling the viewer toward -Z (screen direction).
- */
-function createCurvedBackrestGeometry(): THREE.BufferGeometry {
-  const w = 0.31;
-  const depth = 0.095;
-  const shape = new THREE.Shape();
-
-  shape.moveTo(-w, 0.045);
-  shape.quadraticCurveTo(0, -0.03, w, 0.045);
-  shape.lineTo(w, 0.045 - depth);
-  shape.quadraticCurveTo(0, -0.03 - depth, -w, 0.045 - depth);
-  shape.closePath();
-
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.68,
-    bevelEnabled: true,
-    bevelThickness: 0.024,
-    bevelSize: 0.018,
-    bevelSegments: 2,
-    curveSegments: 12,
-  });
-  geo.rotateX(-Math.PI / 2);
-  geo.center();
-  geo.computeVertexNormals();
-  return geo;
-}
 
 export function CinemaSeats() {
   const pedestalRef = useRef<THREE.InstancedMesh>(null);
@@ -91,27 +24,43 @@ export function CinemaSeats() {
   const headrestRef = useRef<THREE.InstancedMesh>(null);
   const leftArmRef = useRef<THREE.InstancedMesh>(null);
   const rightArmRef = useRef<THREE.InstancedMesh>(null);
-  const ledStripRef = useRef<THREE.InstancedMesh>(null);
-  const selectedGlowGroupRef = useRef<THREE.Group>(null);
+  const selectedGroupRef = useRef<THREE.Group>(null);
+  const overheadRingGroupRef = useRef<THREE.Group>(null);
 
   const selectedSeats = useBookingStore((s) => s.selectedSeats);
-  const viewMode = useBookingStore((s) => s.viewMode);
 
-  const cushionGeo = useMemo(() => createPlushCushionGeometry(), []);
-  const backrestGeo = useMemo(() => createCurvedBackrestGeometry(), []);
+  // Plush rounded cinema seat geometries sized for flush 0.85 outer width at SEAT_SPACING_X = 0.86
+  const cushionGeo = useMemo(
+    () => new RoundedBoxGeometry(0.66, 0.2, 0.52, 4, 0.085),
+    [],
+  );
+  const backrestGeo = useMemo(
+    () => new RoundedBoxGeometry(0.65, 0.64, 0.25, 4, 0.11),
+    [],
+  );
+  const headrestGeo = useMemo(
+    () => new RoundedBoxGeometry(0.68, 0.31, 0.34, 4, 0.14),
+    [],
+  );
+  const armGeo = useMemo(
+    () => new RoundedBoxGeometry(0.1, 0.14, 0.52, 3, 0.045),
+    [],
+  );
 
   useEffect(() => {
     return () => {
       cushionGeo.dispose();
       backrestGeo.dispose();
+      headrestGeo.dispose();
+      armGeo.dispose();
     };
-  }, [cushionGeo, backrestGeo]);
+  }, [cushionGeo, backrestGeo, headrestGeo, armGeo]);
 
   const liftValuesRef = useRef<Float32Array>(new Float32Array(SEAT_COUNT));
+  const hiddenScaleRef = useRef<Uint8Array>(new Uint8Array(SEAT_COUNT));
   const colorCacheRef = useRef<THREE.Color[]>(
     SEATS.map(() => COLOR_FREE_CHARCOAL.clone()),
   );
-  const ledCacheRef = useRef<THREE.Color[]>(SEATS.map(() => LED_OFF.clone()));
 
   useEffect(() => {
     const pedestal = pedestalRef.current;
@@ -120,9 +69,8 @@ export function CinemaSeats() {
     const headrest = headrestRef.current;
     const leftArm = leftArmRef.current;
     const rightArm = rightArmRef.current;
-    const led = ledStripRef.current;
 
-    if (!pedestal || !cushion || !backrest || !headrest || !leftArm || !rightArm || !led) {
+    if (!pedestal || !cushion || !backrest || !headrest || !leftArm || !rightArm) {
       return;
     }
 
@@ -149,18 +97,16 @@ export function CinemaSeats() {
         mesh.setMatrixAt(i, TEMP_OBJ.matrix);
       };
 
-      setLocalTransform(pedestal, 0, 0.17, 0.05);
-      setLocalTransform(cushion, 0, 0.39, -0.02, 0.06);
-      setLocalTransform(backrest, 0, 0.77, 0.25, -0.15);
-      setLocalTransform(headrest, 0, 1.11, 0.28, -0.08);
-      setLocalTransform(leftArm, -0.37, 0.56, 0.03);
-      setLocalTransform(rightArm, 0.37, 0.56, 0.03);
-      setLocalTransform(led, 0, 1.21, 0.23, -0.08);
+      setLocalTransform(pedestal, 0, 0.14, 0.04);
+      setLocalTransform(cushion, 0, 0.32, -0.02, 0.05);
+      setLocalTransform(backrest, 0, 0.62, 0.24, -0.14);
+      setLocalTransform(headrest, 0, 0.9, 0.26, -0.08);
+      setLocalTransform(leftArm, -0.375, 0.5, 0.03);
+      setLocalTransform(rightArm, 0.375, 0.5, 0.03);
 
       cushion.setColorAt(i, COLOR_FREE_CHARCOAL);
       backrest.setColorAt(i, COLOR_FREE_CHARCOAL);
       headrest.setColorAt(i, COLOR_FREE_CHARCOAL);
-      led.setColorAt(i, LED_OFF);
     }
 
     pedestal.instanceMatrix.needsUpdate = true;
@@ -169,20 +115,17 @@ export function CinemaSeats() {
     headrest.instanceMatrix.needsUpdate = true;
     leftArm.instanceMatrix.needsUpdate = true;
     rightArm.instanceMatrix.needsUpdate = true;
-    led.instanceMatrix.needsUpdate = true;
 
     if (cushion.instanceColor) cushion.instanceColor.needsUpdate = true;
     if (backrest.instanceColor) backrest.instanceColor.needsUpdate = true;
     if (headrest.instanceColor) headrest.instanceColor.needsUpdate = true;
-    if (led.instanceColor) led.instanceColor.needsUpdate = true;
   }, []);
 
   useFrame((state, delta) => {
     const cushion = cushionRef.current;
     const backrest = backrestRef.current;
     const headrest = headrestRef.current;
-    const led = ledStripRef.current;
-    if (!cushion || !backrest || !headrest || !led) return;
+    if (!cushion || !backrest || !headrest) return;
 
     const store = useBookingStore.getState();
     const selectedSet = new Set(store.selectedSeats);
@@ -200,9 +143,14 @@ export function CinemaSeats() {
       const isTaken = takenSet.has(seat.id);
       const isHovered = is2D && hoveredId === seat.id && !isTaken;
 
-      if (isSelected) {
-        TEMP_COLOR.copy(COLOR_SELECTED_BLUE);
-      } else if (isHovered) {
+      const targetHidden = isSelected ? 1 : 0;
+      const hiddenChanged = hiddenScaleRef.current[i] !== targetHidden;
+      if (hiddenChanged) {
+        hiddenScaleRef.current[i] = targetHidden;
+        matricesDirty = true;
+      }
+
+      if (isHovered) {
         TEMP_COLOR.copy(COLOR_HOVERED_BLUE);
       } else if (isTaken) {
         TEMP_COLOR.copy(COLOR_TAKEN_GRAY);
@@ -216,22 +164,11 @@ export function CinemaSeats() {
       backrest.setColorAt(i, cachedColor);
       headrest.setColorAt(i, cachedColor);
 
-      if (isSelected) {
-        TEMP_LED_COLOR.copy(LED_SELECTED);
-      } else if (isHovered) {
-        TEMP_LED_COLOR.copy(LED_HOVERED);
-      } else {
-        TEMP_LED_COLOR.copy(LED_OFF);
-      }
-      const cachedLed = ledCacheRef.current[i];
-      cachedLed.lerp(TEMP_LED_COLOR, lerpSpeed);
-      led.setColorAt(i, cachedLed);
-
-      const targetLift = is2D && isSelected ? 0.08 : is2D && isHovered ? 0.045 : 0;
+      const targetLift = is2D && isHovered ? 0.045 : 0;
       const currentLift = liftValuesRef.current[i];
       const nextLift = THREE.MathUtils.lerp(currentLift, targetLift, lerpSpeed);
 
-      if (Math.abs(nextLift - currentLift) > 0.0005) {
+      if (hiddenChanged || Math.abs(nextLift - currentLift) > 0.0005) {
         liftValuesRef.current[i] = nextLift;
         matricesDirty = true;
 
@@ -239,6 +176,7 @@ export function CinemaSeats() {
         const rotY = seat.rotationY;
         const cos = Math.cos(rotY);
         const sin = Math.sin(rotY);
+        const scaleVal = targetHidden === 1 ? 0 : 1;
 
         const updatePart = (
           mesh: THREE.InstancedMesh,
@@ -251,33 +189,32 @@ export function CinemaSeats() {
           const wz = sz - lx * sin + lz * cos;
           TEMP_OBJ.position.set(wx, sy + ly + nextLift, wz);
           TEMP_OBJ.rotation.set(rx, rotY, 0);
-          TEMP_OBJ.scale.set(1, 1, 1);
+          TEMP_OBJ.scale.set(scaleVal, scaleVal, scaleVal);
           TEMP_OBJ.updateMatrix();
           mesh.setMatrixAt(i, TEMP_OBJ.matrix);
         };
 
-        updatePart(cushion, 0, 0.39, -0.02, 0.06);
-        updatePart(backrest, 0, 0.77, 0.25, -0.15);
-        updatePart(headrest, 0, 1.11, 0.28, -0.08);
-        updatePart(led, 0, 1.21, 0.23, -0.08);
+        updatePart(cushion, 0, 0.32, -0.02, 0.05);
+        updatePart(backrest, 0, 0.62, 0.24, -0.14);
+        updatePart(headrest, 0, 0.9, 0.26, -0.08);
       }
     }
 
     if (cushion.instanceColor) cushion.instanceColor.needsUpdate = true;
     if (backrest.instanceColor) backrest.instanceColor.needsUpdate = true;
     if (headrest.instanceColor) headrest.instanceColor.needsUpdate = true;
-    if (led.instanceColor) led.instanceColor.needsUpdate = true;
 
     if (matricesDirty) {
       cushion.instanceMatrix.needsUpdate = true;
       backrest.instanceMatrix.needsUpdate = true;
       headrest.instanceMatrix.needsUpdate = true;
-      led.instanceMatrix.needsUpdate = true;
     }
 
-    if (selectedGlowGroupRef.current) {
-      selectedGlowGroupRef.current.visible = is2D;
-      selectedGlowGroupRef.current.position.y = Math.sin(t * 2.5) * 0.022;
+    if (selectedGroupRef.current) {
+      selectedGroupRef.current.position.y = is2D ? 0.07 + Math.sin(t * 2.5) * 0.018 : 0;
+    }
+    if (overheadRingGroupRef.current) {
+      overheadRingGroupRef.current.visible = is2D || state.camera.position.y > 12;
     }
   });
 
@@ -291,79 +228,104 @@ export function CinemaSeats() {
 
   return (
     <group name="cinema-seats">
-      {/* Steel Pedestal */}
+      {/* Matte Steel Pedestals */}
       <instancedMesh ref={pedestalRef} args={[undefined, undefined, SEAT_COUNT]}>
-        <boxGeometry args={[0.18, 0.34, 0.24]} />
-        <meshStandardMaterial color="#121318" roughness={0.6} metalness={0.5} />
+        <boxGeometry args={[0.18, 0.32, 0.22]} />
+        <meshStandardMaterial color="#121216" roughness={0.68} metalness={0.35} />
       </instancedMesh>
 
-      {/* Plush Sculpted Velvet Cushion */}
+      {/* Free & Taken Chairs: Matte Velvet (#26262b, roughness=0.75, metalness=0.08) */}
       <instancedMesh
         ref={cushionRef}
         args={[cushionGeo, undefined, SEAT_COUNT]}
         castShadow
         receiveShadow
       >
-        <meshStandardMaterial color="#ffffff" roughness={0.88} metalness={0.05} />
+        <meshStandardMaterial color="#ffffff" roughness={0.75} metalness={0.08} />
       </instancedMesh>
 
-      {/* Curved Ergonomic Velvet Backrest */}
       <instancedMesh
         ref={backrestRef}
         args={[backrestGeo, undefined, SEAT_COUNT]}
         castShadow
         receiveShadow
       >
-        <meshStandardMaterial color="#ffffff" roughness={0.88} metalness={0.05} />
+        <meshStandardMaterial color="#ffffff" roughness={0.75} metalness={0.08} />
       </instancedMesh>
 
-      {/* Headrest Bolster */}
-      <instancedMesh ref={headrestRef} args={[undefined, undefined, SEAT_COUNT]}>
-        <boxGeometry args={[0.52, 0.17, 0.14]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.84} metalness={0.06} />
+      <instancedMesh
+        ref={headrestRef}
+        args={[headrestGeo, undefined, SEAT_COUNT]}
+        castShadow
+        receiveShadow
+      >
+        <meshStandardMaterial color="#ffffff" roughness={0.75} metalness={0.08} />
       </instancedMesh>
 
-      {/* Matte Leather Armrests */}
-      <instancedMesh ref={leftArmRef} args={[undefined, undefined, SEAT_COUNT]}>
-        <boxGeometry args={[0.09, 0.11, 0.54]} />
-        <meshStandardMaterial color="#14151b" roughness={0.55} metalness={0.22} />
+      {/* Plush Rounded Armrests */}
+      <instancedMesh ref={leftArmRef} args={[armGeo, undefined, SEAT_COUNT]}>
+        <meshStandardMaterial color="#1e1e24" roughness={0.68} metalness={0.1} />
       </instancedMesh>
-      <instancedMesh ref={rightArmRef} args={[undefined, undefined, SEAT_COUNT]}>
-        <boxGeometry args={[0.09, 0.11, 0.54]} />
-        <meshStandardMaterial color="#14151b" roughness={0.55} metalness={0.22} />
+      <instancedMesh ref={rightArmRef} args={[armGeo, undefined, SEAT_COUNT]}>
+        <meshStandardMaterial color="#1e1e24" roughness={0.68} metalness={0.1} />
       </instancedMesh>
 
-      {/* Headrest Rim LED Indicator */}
-      <instancedMesh ref={ledStripRef} args={[undefined, undefined, SEAT_COUNT]}>
-        <boxGeometry args={[0.46, 0.022, 0.03]} />
-        <meshBasicMaterial color="#ffffff" />
-      </instancedMesh>
-
-      {/* Rich Glowing #2563eb Halo & Backrest Rim for Selected Seats */}
-      <group ref={selectedGlowGroupRef} visible={viewMode === '2d'}>
+      {/* Selected Seats: Vibrant Matte-Glow Blue (#2563eb, emissive #1d4ed8, emissiveIntensity=0.45) */}
+      <group ref={selectedGroupRef}>
         {selectedSeatObjects.map((seat) => (
           <group
-            key={`glow-${seat.id}`}
+            key={`selected-${seat.id}`}
             position={seat.position}
             rotation={[0, seat.rotationY, 0]}
           >
-            <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[0.38, 0.48, 32]} />
-              <meshBasicMaterial
+            <mesh geometry={cushionGeo} position={[0, 0.32, -0.02]} rotation={[0.05, 0, 0]} castShadow>
+              <meshStandardMaterial
                 color="#2563eb"
-                transparent
-                opacity={0.92}
-                side={THREE.DoubleSide}
+                emissive="#1d4ed8"
+                emissiveIntensity={0.45}
+                roughness={0.75}
+                metalness={0.08}
               />
             </mesh>
-            <pointLight
-              position={[0, 0.9, -0.15]}
-              color="#2563eb"
-              intensity={1.6}
-              distance={2.6}
-              decay={2}
-            />
+            <mesh geometry={backrestGeo} position={[0, 0.62, 0.24]} rotation={[-0.14, 0, 0]} castShadow>
+              <meshStandardMaterial
+                color="#2563eb"
+                emissive="#1d4ed8"
+                emissiveIntensity={0.45}
+                roughness={0.75}
+                metalness={0.08}
+              />
+            </mesh>
+            <mesh geometry={headrestGeo} position={[0, 0.9, 0.26]} rotation={[-0.08, 0, 0]} castShadow>
+              <meshStandardMaterial
+                color="#2563eb"
+                emissive="#1d4ed8"
+                emissiveIntensity={0.45}
+                roughness={0.75}
+                metalness={0.08}
+              />
+            </mesh>
+
+            {/* Floor halo visible in 2D and overhead reveal beat */}
           </group>
+        ))}
+      </group>
+
+      <group ref={overheadRingGroupRef}>
+        {selectedSeatObjects.map((seat) => (
+          <mesh
+            key={`ring-${seat.id}`}
+            position={[seat.position[0], seat.position[1] + 0.03, seat.position[2]]}
+            rotation={[-Math.PI / 2, 0, seat.rotationY]}
+          >
+            <ringGeometry args={[0.32, 0.39, 32]} />
+            <meshBasicMaterial
+              color="#3b82f6"
+              transparent
+              opacity={0.95}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
         ))}
       </group>
     </group>

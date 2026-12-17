@@ -6,7 +6,7 @@ import {
   THEATER_DIMENSIONS,
   getCameraPovForSeats,
 } from '../../data/theaterLayout';
-import { useBookingStore } from '../../store/useBookingStore';
+import { useBookingStore, type CameraTargetMode } from '../../store/useBookingStore';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const LOOK_MATRIX = new THREE.Matrix4();
@@ -22,7 +22,7 @@ const MAX_PITCH = Math.PI / 12; // +15° vertical pitch
 export function CameraRig() {
   const gl = useThree((s) => s.gl);
 
-  const viewMode = useBookingStore((s) => s.viewMode);
+  const cameraTargetMode = useBookingStore((s) => s.cameraTargetMode);
   const selectedSeats = useBookingStore((s) => s.selectedSeats);
   const activePreviewSeatId = useBookingStore((s) => s.activePreviewSeatId);
   const lookResetToken = useBookingStore((s) => s.lookResetToken);
@@ -55,7 +55,7 @@ export function CameraRig() {
     lastY: 0,
   });
 
-  const prevViewModeRef = useRef<'2d' | '3d'>(viewMode);
+  const prevTargetModeRef = useRef<CameraTargetMode>(cameraTargetMode);
 
   useEffect(() => {
     if (lookResetToken === 0) return;
@@ -63,7 +63,7 @@ export function CameraRig() {
     lookOffset.current.targetPitch = 0;
   }, [lookResetToken]);
 
-  // GSAP flight transitions: top-down 2D <-> seated eye-level 3D POV (duration 1.3s, power3.inOut)
+  // Choreographed GSAP flights driven strictly by cameraTargetMode + seat changes
   useEffect(() => {
     const posProxy = rigPos.current;
     const lookProxy = rigLook.current;
@@ -73,17 +73,19 @@ export function CameraRig() {
     gsap.killTweensOf(lookProxy);
     gsap.killTweensOf(fovProxy);
 
-    const prevMode = prevViewModeRef.current;
-    prevViewModeRef.current = viewMode;
+    const prevMode = prevTargetModeRef.current;
+    prevTargetModeRef.current = cameraTargetMode;
 
-    if (viewMode === '3d') {
+    if (cameraTargetMode === 'pov') {
       const { eyePosition, lookTarget } = getCameraPovForSeats(
         selectedSeats,
         activePreviewSeatId,
       );
 
-      const isModeSwitch = prevMode !== '3d';
-      const duration = isModeSwitch ? 1.3 : 0.65;
+      const isModeSwitch = prevMode !== 'pov';
+      const duration = isModeSwitch ? 1.4 : 0.65;
+      // 0.4s 2D fade + 0.15s top-down reveal hold = 0.55s delay before camera dive
+      const delay = isModeSwitch ? 0.55 : 0;
       const ease = isModeSwitch ? 'power3.inOut' : 'power2.out';
 
       if (isModeSwitch) {
@@ -91,7 +93,20 @@ export function CameraRig() {
         lookOffset.current.targetPitch = 0;
       }
 
-      const tl = gsap.timeline();
+      const tl = gsap.timeline({
+        delay,
+        onStart: () => {
+          if (isModeSwitch && useBookingStore.getState().viewPhase === 'fading-to-3d') {
+            useBookingStore.getState().setViewPhase('diving-to-pov');
+          }
+        },
+        onComplete: () => {
+          if (useBookingStore.getState().cameraTargetMode === 'pov') {
+            useBookingStore.getState().setViewPhase('3d');
+          }
+        },
+      });
+
       tl.to(
         posProxy,
         {
@@ -129,18 +144,36 @@ export function CameraRig() {
       };
     }
 
-    // Reverse GSAP flight back to overhead 2D view
+    // Reverse sequence: only fly if transitioning from 'pov' back to 'overhead'
+    if (prevMode === 'overhead') {
+      return;
+    }
+
     lookOffset.current.targetYaw = 0;
     lookOffset.current.targetPitch = 0;
 
-    const tl = gsap.timeline();
+    let fadeBackTimer: gsap.core.Tween | null = null;
+
+    const tl = gsap.timeline({
+      onComplete: () => {
+        const store = useBookingStore.getState();
+        if (store.cameraTargetMode !== 'overhead') return;
+        store.completeRiseToTop();
+        fadeBackTimer = gsap.delayedCall(0.4, () => {
+          if (useBookingStore.getState().viewPhase === 'fading-to-2d') {
+            useBookingStore.getState().setViewPhase('2d');
+          }
+        });
+      },
+    });
+
     tl.to(
       posProxy,
       {
         x: THEATER_DIMENSIONS.overheadCameraPos[0],
         y: THEATER_DIMENSIONS.overheadCameraPos[1],
         z: THEATER_DIMENSIONS.overheadCameraPos[2],
-        duration: 1.3,
+        duration: 1.2,
         ease: 'power3.inOut',
       },
       0,
@@ -151,7 +184,7 @@ export function CameraRig() {
           x: THEATER_DIMENSIONS.overheadCameraTarget[0],
           y: THEATER_DIMENSIONS.overheadCameraTarget[1],
           z: THEATER_DIMENSIONS.overheadCameraTarget[2],
-          duration: 1.3,
+          duration: 1.2,
           ease: 'power3.inOut',
         },
         0,
@@ -160,7 +193,7 @@ export function CameraRig() {
         fovProxy,
         {
           value: THEATER_DIMENSIONS.overheadFov,
-          duration: 1.3,
+          duration: 1.2,
           ease: 'power3.inOut',
         },
         0,
@@ -168,15 +201,16 @@ export function CameraRig() {
 
     return () => {
       tl.kill();
+      fadeBackTimer?.kill();
     };
-  }, [viewMode, selectedSeats, activePreviewSeatId]);
+  }, [cameraTargetMode, selectedSeats, activePreviewSeatId]);
 
-  // Mouse & touch drag look-around in '3d' mode (±60° yaw, ±15° pitch)
+  // Drag look-around strictly enabled only once camera dive settles ('3d' phase)
   useEffect(() => {
     const dom = gl.domElement;
 
     const onPointerDown = (e: PointerEvent) => {
-      if (useBookingStore.getState().viewMode !== '3d') return;
+      if (useBookingStore.getState().viewPhase !== '3d') return;
       dragState.current.isDragging = true;
       dragState.current.pointerId = e.pointerId;
       dragState.current.lastX = e.clientX;
@@ -191,7 +225,7 @@ export function CameraRig() {
     const onPointerMove = (e: PointerEvent) => {
       if (!dragState.current.isDragging) return;
       if (dragState.current.pointerId !== -1 && e.pointerId !== dragState.current.pointerId) return;
-      if (useBookingStore.getState().viewMode !== '3d') return;
+      if (useBookingStore.getState().viewPhase !== '3d') return;
 
       const dx = e.clientX - dragState.current.lastX;
       const dy = e.clientY - dragState.current.lastY;
@@ -225,7 +259,7 @@ export function CameraRig() {
     };
 
     const onDoubleClick = () => {
-      if (useBookingStore.getState().viewMode === '3d') {
+      if (useBookingStore.getState().viewPhase === '3d') {
         lookOffset.current.targetYaw = 0;
         lookOffset.current.targetPitch = 0;
       }
@@ -267,7 +301,7 @@ export function CameraRig() {
 
     if (
       cam instanceof THREE.PerspectiveCamera &&
-      Math.abs(cam.fov - rigFov.current.value) > 0.01
+      Math.abs(cameraFovDiff(cam.fov, rigFov.current.value)) > 0.01
     ) {
       cam.fov = rigFov.current.value;
       cam.updateProjectionMatrix();
@@ -275,4 +309,8 @@ export function CameraRig() {
   });
 
   return null;
+}
+
+function cameraFovDiff(a: number, b: number): number {
+  return a - b;
 }

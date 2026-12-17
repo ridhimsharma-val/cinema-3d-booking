@@ -1,4 +1,4 @@
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { CinemaCanvas } from './components/scene/CinemaCanvas';
 import { BookingModal } from './components/ui/BookingModal';
 import { BottomBar } from './components/ui/BottomBar';
@@ -8,33 +8,50 @@ import { TopBar } from './components/ui/TopBar';
 import { useBookingStore } from './store/useBookingStore';
 
 export function App() {
-  const viewMode = useBookingStore((s) => s.viewMode);
+  const viewPhase = useBookingStore((s) => s.viewPhase);
+  const show2dContent = viewPhase === '2d' || viewPhase === 'fading-to-2d';
+  const showMiniMap = viewPhase === '3d';
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#09090b] text-zinc-100 select-none">
-      {/* Persistent WebGL 3D Cinema Layer */}
+    <main className="relative h-screen w-screen overflow-hidden bg-[#0a0a0c] text-zinc-100 select-none">
+      {/* Persistent WebGL 3D Cinema Canvas (always mounted behind 2D UI) */}
       <CinemaCanvas />
 
-      {/* Subtle Edge Vignette for HUD Readability */}
-      <div
+      {/* Solid #0a0a0c Backdrop: Fades out over 400ms on Preview, back in over 400ms on return */}
+      <motion.div
         aria-hidden="true"
-        className={`pointer-events-none fixed inset-0 z-10 transition-opacity duration-700 ${
-          viewMode === '2d'
-            ? 'bg-[radial-gradient(circle_at_center,rgba(9,9,11,0.22)_0%,rgba(9,9,11,0.78)_100%)] opacity-100'
-            : 'bg-[radial-gradient(circle_at_center,transparent_58%,rgba(9,9,11,0.52)_100%)] opacity-80'
-        }`}
+        initial={false}
+        animate={{ opacity: show2dContent ? 1 : 0 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+        className="pointer-events-none fixed inset-0 z-10 bg-[#0a0a0c]"
       />
 
-      {/* Persistent Top & Bottom Glassmorphic HUD */}
+      {/* Centered SeatMap2D Layer (400ms fade out/in, pointer-events-none as soon as transition starts) */}
+      <AnimatePresence>
+        {show2dContent && (
+          <motion.div
+            key="seat-map-layer"
+            initial={viewPhase === 'fading-to-2d' ? { opacity: 0 } : false}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            className={`fixed inset-0 z-20 flex items-center justify-center px-4 pb-8 ${
+              viewPhase === '2d' ? 'pointer-events-auto' : 'pointer-events-none'
+            }`}
+          >
+            <div className="w-full max-w-[488px]">
+              <SeatMap2D />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Persistent Smoothly Morphing TopBar & BottomBar */}
       <TopBar />
 
-      {/* Seamless Morph: 2D Interactive Seat Selector ↔ 3D Mini-Map HUD */}
+      {/* MiniMapHUD: Appears only after camera dive completes (viewPhase === '3d') */}
       <AnimatePresence>
-        {viewMode === '2d' ? (
-          <SeatMap2D key="view-2d" />
-        ) : (
-          <MiniMapHUD key="view-3d" />
-        )}
+        {showMiniMap && <MiniMapHUD key="minimap-3d" />}
       </AnimatePresence>
 
       <BottomBar />

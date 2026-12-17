@@ -56,27 +56,39 @@ export const INITIAL_TAKEN_SEATS: string[] = [
   'G3',
 ];
 
+export const FRONT_WALKWAY_DEPTH = 2.1; // Realistic 2-person walking aisle between stage step and Row A riser
+export const SEAT_SPACING_X = 0.86; // Flush armrest-to-armrest spacing (outer chair width = 0.85)
+export const ROW_SPACING_Z = 1.12; // Compact real-cinema row-to-row depth spacing
+export const CENTER_AISLE_WIDTH = 1.24; // Clean, proportional center aisle (~1.25 units clear walking gap)
+
+const BASE_ROW_Z = -4.9; // Row A seat center (riser front edge at -5.38)
+const STAGE_FRONT_Z = BASE_ROW_Z - 0.48 - FRONT_WALKWAY_DEPTH; // -7.48 -> 2.10-unit walkway before Row A
+const SCREEN_Z = STAGE_FRONT_Z - 1.9; // -9.38 (compact architectural stage depth)
+const SCREEN_CENTER_Y = 3.85; // Bottom = 1.465 (~1.1 above stage), Top = 6.235 (~2.2 below ceiling)
+
 export const THEATER_DIMENSIONS = {
-  screenZ: -12.8,
-  screenCenterY: 5.55,
-  screenWidth: 17.6,
-  screenHeight: 7.36, // 2.39:1 CinemaScope aspect ratio
-  screenTarget: [0, 5.2, -12.6] as [number, number, number],
-  overheadCameraPos: [0, 20.8, 0.25] as [number, number, number],
-  overheadCameraTarget: [0, 1.8, -0.05] as [number, number, number],
-  overheadFov: 44,
-  povFov: 62,
-  seatPitchX: 1.05,
-  centerAisleWidth: 1.15,
-  baseRowZ: -5.2,
-  rowPitchZ: 1.46,
+  screenZ: SCREEN_Z,
+  screenCenterY: SCREEN_CENTER_Y,
+  screenWidth: 11.4, // ~76% of 15.0 front wall width (~1.8 dark matte margins on each side)
+  screenHeight: 4.77, // Exact 2.39:1 CinemaScope aspect ratio
+  screenTarget: [0, SCREEN_CENTER_Y, SCREEN_Z] as [number, number, number],
+  overheadCameraPos: [0, 18.5, 1.2] as [number, number, number],
+  overheadCameraTarget: [0, 0, -1.1] as [number, number, number],
+  overheadFov: 56,
+  povFov: 56,
+  seatPitchX: SEAT_SPACING_X,
+  centerAisleWidth: CENTER_AISLE_WIDTH,
+  stageFrontZ: STAGE_FRONT_Z,
+  frontWalkwayDepth: FRONT_WALKWAY_DEPTH,
+  baseRowZ: BASE_ROW_Z,
+  rowPitchZ: ROW_SPACING_Z,
   baseTierY: 0.25,
-  tierRiseY: 0.45,
-  eyeOffsetY: 1.15,
+  tierRiseY: 0.34,
+  eyeOffsetY: 1.05,
   eyeOffsetZ: -0.08,
-  roomWidth: 17.8,
-  roomDepth: 21.8,
-  roomHeight: 11.8,
+  roomWidth: 15.0,
+  roomDepth: 15.8,
+  roomHeight: 8.45,
 } as const;
 
 const TOTAL_3D_WIDTH =
@@ -112,7 +124,7 @@ export function getSeat3DPosition(
   const aisleOffset =
     colIndex >= LEFT_BLOCK_END ? THEATER_DIMENSIONS.centerAisleWidth : 0;
   const x = colIndex * THEATER_DIMENSIONS.seatPitchX + aisleOffset - TOTAL_3D_WIDTH / 2;
-  const curveZ = 0.014 * x * x;
+  const curveZ = 0.009 * x * x;
   const y = THEATER_DIMENSIONS.baseTierY + rowIndex * THEATER_DIMENSIONS.tierRiseY;
   const z = THEATER_DIMENSIONS.baseRowZ + rowIndex * THEATER_DIMENSIONS.rowPitchZ + curveZ;
   return [x, y, z];
@@ -132,7 +144,7 @@ function buildSeats(): SeatDefinition[] {
       const position = getSeat3DPosition(rowIndex, colIndex);
       const [x, y, z] = position;
 
-      const rotationY = Math.atan2(x, z - THEATER_DIMENSIONS.screenZ) * 0.6;
+      const rotationY = Math.atan2(x, z - THEATER_DIMENSIONS.screenZ) * 0.26;
       const eyePosition: [number, number, number] = [
         x,
         y + THEATER_DIMENSIONS.eyeOffsetY,
@@ -253,17 +265,19 @@ export function findNearestAvailableBlock(
 }
 
 /**
- * Computes exact 3D eye coordinates for the selected seats (or a specific seat ID).
+ * Computes exact 3D eye coordinates and centers lookTarget directly on the 2.39:1 cinema screen.
  */
 export function getCameraPovForSeats(
   selectedSeatIds: string[],
   specificSeatId: string | null = null,
 ): { eyePosition: [number, number, number]; lookTarget: [number, number, number] } {
+  const target: [number, number, number] = [...THEATER_DIMENSIONS.screenTarget];
+
   if (specificSeatId && SEAT_BY_ID[specificSeatId]) {
     const seat = SEAT_BY_ID[specificSeatId];
     return {
       eyePosition: [...seat.eyePosition],
-      lookTarget: [...THEATER_DIMENSIONS.screenTarget],
+      lookTarget: target,
     };
   }
 
@@ -275,7 +289,7 @@ export function getCameraPovForSeats(
     const fallback = SEAT_BY_ID['G9'];
     return {
       eyePosition: [...fallback.eyePosition],
-      lookTarget: [...THEATER_DIMENSIONS.screenTarget],
+      lookTarget: target,
     };
   }
 
@@ -295,6 +309,6 @@ export function getCameraPovForSeats(
       sum[1] / validSeats.length,
       sum[2] / validSeats.length,
     ],
-    lookTarget: [...THEATER_DIMENSIONS.screenTarget],
+    lookTarget: target,
   };
 }
