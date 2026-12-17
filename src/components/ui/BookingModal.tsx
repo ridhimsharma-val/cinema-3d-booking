@@ -1,7 +1,12 @@
 import { CheckCircle2, Film, MapPin, QrCode, Ticket, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useMemo } from 'react';
-import { MOVIE_METADATA, SEAT_BY_ID, type SeatDefinition } from '../../data/theaterLayout';
+import {
+  MOVIE_METADATA,
+  SEAT_BY_ID,
+  formatPrice,
+  type SeatDefinition,
+} from '../../data/theaterLayout';
 import { useBookingStore } from '../../store/useBookingStore';
 
 const QR_SIZE = 21;
@@ -176,12 +181,10 @@ export function BookingModal() {
                 </div>
                 <div className="flex items-center justify-between border-t border-white/10 pt-2.5">
                   <span className="text-zinc-400">
-                    Total ({seatDetails.length} × {MOVIE_METADATA.currencySymbol}
-                    {MOVIE_METADATA.ticketPrice.toFixed(2)})
+                    Total ({seatDetails.length} × {formatPrice(MOVIE_METADATA.ticketPrice)})
                   </span>
                   <span className="text-lg font-bold text-white tabular-nums">
-                    {MOVIE_METADATA.currencySymbol}
-                    {total.toFixed(2)} {MOVIE_METADATA.currency}
+                    {formatPrice(total)}
                   </span>
                 </div>
               </div>

@@ -35,6 +35,16 @@ export const ROWS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] as const;
 export const COLS = 12;
 export const LEFT_BLOCK_END = 6; // Columns 1-6 (left) | Center Aisle | Columns 7-12 (right)
 
+export const TICKET_PRICE = 650;
+export const CURRENCY_SYMBOL = '₹';
+
+/**
+ * Formats an INR currency amount without unnecessary `.00` decimals.
+ */
+export function formatPrice(amount: number): string {
+  return `${CURRENCY_SYMBOL}${amount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+}
+
 export const MOVIE_METADATA = {
   title: 'Avengers: Doomsday',
   schedule: 'Fri 18 Dec · 20:30 · Hall 3',
@@ -42,9 +52,9 @@ export const MOVIE_METADATA = {
   timeLabel: '20:30',
   hallLabel: 'Hall 3',
   format: 'IMAX Laser',
-  ticketPrice: 12.0,
-  currency: 'EUR',
-  currencySymbol: '€',
+  ticketPrice: TICKET_PRICE,
+  currency: 'INR',
+  currencySymbol: CURRENCY_SYMBOL,
 } as const;
 
 export const INITIAL_TAKEN_SEATS: string[] = [

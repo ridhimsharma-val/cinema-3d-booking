@@ -1,7 +1,12 @@
 import { Box, LayoutGrid } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useMemo } from 'react';
-import { MOVIE_METADATA, SEAT_BY_ID, type SeatDefinition } from '../../data/theaterLayout';
+import {
+  MOVIE_METADATA,
+  SEAT_BY_ID,
+  formatPrice,
+  type SeatDefinition,
+} from '../../data/theaterLayout';
 import { useBookingStore } from '../../store/useBookingStore';
 
 function useSelectedSeatParts(seatIds: string[]) {
@@ -70,8 +75,7 @@ export function BottomBar() {
             {rangeText && <span className="text-zinc-400"> · {rangeText}</span>}
           </div>
           <span className="text-xs text-zinc-400 tabular-nums sm:text-sm">
-            {count} × {MOVIE_METADATA.currencySymbol}
-            {MOVIE_METADATA.ticketPrice.toFixed(2)}
+            {count} × {formatPrice(MOVIE_METADATA.ticketPrice)}
           </span>
         </div>
 
@@ -102,8 +106,7 @@ export function BottomBar() {
             disabled={count === 0 || isTransitioning}
             className="flex h-12 flex-1 items-center justify-center rounded-full bg-white px-5 text-sm font-semibold text-black shadow-[0_8px_24px_rgba(255,255,255,0.14)] transition hover:scale-[1.01] hover:bg-zinc-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 cursor-pointer tabular-nums"
           >
-            Book seats · {MOVIE_METADATA.currencySymbol}
-            {total.toFixed(2)}
+            {count === 1 ? 'Book seat' : 'Book seats'} · {formatPrice(total)}
           </button>
         </div>
       </motion.div>
